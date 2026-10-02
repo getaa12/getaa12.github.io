@@ -2354,10 +2354,9 @@ window._svAppReady = function () {
     {
       id: "superembed",
       label: "SuperEmbed",
-      movie: (id) =>
-        `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1`,
+      movie: (id) => `https://multiembed.mov/?video_id=${id}&tmdb=1`,
       tv: (id, s, e) =>
-        `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1&s=${s}&e=${e}`,
+        `https://multiembed.mov/?video_id=${id}&tmdb=1&s=${s}&e=${e}`,
     },
     {
       id: "vidsrc",
