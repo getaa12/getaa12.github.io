@@ -2349,31 +2349,35 @@ window._svAppReady = function () {
   }
 
   /* ── PLAYER SOURCES ─────────────────────────────────────────── */
+  /* ── PLAYER SOURCES ─────────────────────────────────────────── */
   const PLAYER_SOURCES = [
     {
-      id: "vidking",
-      label: "VidKing",
-      movie: (id) => `https://www.vidking.net/embed/movie/${id}`,
-      tv: (id, s, e) => `https://www.vidking.net/embed/tv/${id}/${s}/${e}`,
+      id: "superembed",
+      label: "SuperEmbed",
+      movie: (id) =>
+        `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1`,
+      tv: (id, s, e) =>
+        `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1&s=${s}&e=${e}`,
     },
     {
       id: "vidsrc",
       label: "VidSrc",
-      movie: (id) => `https://vidsrc.net/embed/movie?tmdb=${id}`,
-      tv: (id, s, e) => `https://vidsrc.net/embed/tv?tmdb=${id}&season=${s}&episode=${e}`,
+      movie: (id) => `https://vidsrc.me/embed/movie?tmdb=${id}`,
+      tv: (id, s, e) =>
+        `https://vidsrc.me/embed/tv?tmdb=${id}&season=${s}&episode=${e}`,
     },
     {
-      id: "vidsrccc",
-      label: "VidSrc CC",
-      movie: (id) => `https://vidsrc.cc/v2/embed/movie/${id}`,
-      tv: (id, s, e) => `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}`,
+      id: "vidsrcto",
+      label: "VidSrc PRO",
+      movie: (id) => `https://vidsrc.to/embed/movie/${id}`,
+      tv: (id, s, e) => `https://vidsrc.to/embed/tv/${id}/${s}/${e}`,
     },
     {
-      id: "superembed",
-      label: "SuperEmbed",
-      movie: (id) => `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1`,
-      tv: (id, s, e) => `https://multiembed.mov/directstream.php?video_id=${id}&tmdb=1&s=${s}&e=${e}`,
-    }
+      id: "autoembed",
+      label: "AutoEmbed",
+      movie: (id) => `https://autoembed.co/movie/tmdb/${id}`,
+      tv: (id, s, e) => `https://autoembed.co/tv/tmdb/${id}-${s}-${e}`,
+    },
   ];
 
   let _currentSourceIdx = 0;
@@ -2591,7 +2595,7 @@ window._svAppReady = function () {
   window.addEventListener('pagehide', function(){ notify('ended'); });
 
   // Relay real play/pause/progress events from sources that support them
-  // (e.g. VidKing). Sources that don't send these just rely on the
+  // (if the source supports them). Sources that don't send these just rely on the
   // heartbeat above.
   window.addEventListener('message', function(e) {
     if (typeof e.data !== 'string') return;
@@ -3487,7 +3491,7 @@ window._svAppReady = function () {
               ? `vk_tv_${currentItem.tmdbId}_${currentSeason}_${currentEpisode}`
               : `vk_movie_${currentItem.tmdbId}`;
           // Store real elapsed + total duration when the player reports
-          // them (VidKing sends both) so Continue Watching can show an
+          // them (when the source sends both) so Continue Watching can show an
           // accurate percentage instead of an estimate.
           const t = p.currentTime || 0;
           const d = p.duration || (p.data && p.data.duration) || 0;
@@ -4628,7 +4632,7 @@ window._svAppReady = function () {
   }
 
   // Pause the clock without ending the session — tab hidden, or a real
-  // "pause" event from a source that reports one (e.g. VidKing)
+  // "pause" event from a source that reports one (if the source supports them)
   function _lbPause() {
     if (_lbSessionStart) {
       _lbFlushTime();
