@@ -13,6 +13,7 @@ button{background:#e63950;color:#fff;cursor:pointer}
 #invite{position:fixed;right:10px;bottom:10px;font-size:1rem;display:none}
 </style></head><body>
 <canvas id="c"></canvas>
+<canvas id="hud" style="position:fixed;inset:0;pointer-events:none"></canvas>
 <div id="menu">
   <h1>Snow Battle</h1>
   <input id="name" placeholder="Your name" maxlength="12">
@@ -21,10 +22,11 @@ button{background:#e63950;color:#fff;cursor:pointer}
   <div id="note">Move with WASD or arrows. Click to throw.<br>Phone: drag on the left, tap on the right.</div>
 </div>
 <button id="invite">Copy invite link</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-const $ = id => document.getElementById(id), c = $('c'), g = c.getContext('2d');
-let link, me, world, state, scale = 1, ox = 0, oy = 0, keys = {}, stick = null;
+const $ = id => document.getElementById(id), c = $('c');
+let link, me, world, state, keys = {}, stick = null;
 $('room').value = new URLSearchParams(location.search).get('room') || Math.random().toString(36).slice(2,7);
 
 const W = 1200, H = 800, R = 18, WIN = 10;
@@ -145,45 +147,120 @@ onblur = () => { keys = {}; move(); };
 c.onpointerdown = e => {
   if (e.pointerType === 'touch' && e.clientX < innerWidth/2) { stick = { id:e.pointerId, x:e.clientX, y:e.clientY }; return; }
   const p = state && state.p.find(p => p[0] === me);
-  if (p) send({ t:'throw', a: Math.atan2((e.clientY-oy)/scale - p[3], (e.clientX-ox)/scale - p[2]) });
+  const t = p && aim(e.clientX, e.clientY);
+  if (t) send({ t:'throw', a: Math.atan2(t.z - p[3], t.x - p[2]) });
 };
 c.onpointermove = e => {
   if (stick && e.pointerId === stick.id) send({ t:'move', x:(e.clientX-stick.x)/40, y:(e.clientY-stick.y)/40 });
 };
 c.onpointerup = c.onpointercancel = e => { if (stick && e.pointerId === stick.id) { stick = null; send({t:'move',x:0,y:0}); } };
 
-const dot = (x,y,r,f) => { g.fillStyle = f; g.beginPath(); g.arc(x,y,r,0,7); g.fill(); };
-const text = (s,x,y,size,f='#14284a') => { g.fillStyle = f; g.font = size+'px "Lilita One",system-ui'; g.fillText(s,x,y); };
 const colors = ['#e63950','#1f7ae0','#1fa35b','#f08c00','#8e44ad','#00838f'];
+const hud = $('hud'), g = hud.getContext('2d');
+const renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#a9cdec');
+scene.fog = new THREE.Fog('#a9cdec', 700, 1500);
+const cam = new THREE.PerspectiveCamera(50, 1, 1, 3000);
+scene.add(new THREE.HemisphereLight('#ffffff', '#6f8fb8', .75));
+const sun = new THREE.DirectionalLight('#ffe2b8', .65);
+sun.position.set(200, 700, 100); sun.target.position.set(600, 0, 400);
+Object.assign(sun.shadow.camera, { left:-800, right:800, top:600, bottom:-600, far:1600 });
+sun.shadow.mapSize.set(2048, 2048); sun.castShadow = true;
+scene.add(sun, sun.target);
+const mat = col => new THREE.MeshLambertMaterial({ color: col });
+function mesh(geo, col, x, y, z, parent = scene) {
+  const m = new THREE.Mesh(geo, mat(col)); m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+}
+const ball = r => new THREE.SphereGeometry(r, 16, 12);
+const cyl = (a, b, h) => new THREE.CylinderGeometry(a, b, h, 14);
+mesh(new THREE.PlaneGeometry(4000, 4000), '#eef5fc', 600, 0, 400).rotation.x = -Math.PI/2;
+for (let i = 0; i < 70; i++) {
+  const side = i % 4, t = Math.random();
+  const x = side < 2 ? t*1400-100 : side === 2 ? -50-Math.random()*200 : 1250+Math.random()*200;
+  const z = side === 0 ? -50-Math.random()*250 : side === 1 ? 900+Math.random()*80 : t*800;
+  const s = side === 1 ? .5 : .8 + Math.random()*.7;
+  mesh(cyl(8*s, 10*s, 30*s), '#6b4a32', x, 15*s, z);
+  for (let k = 0; k < 3; k++) mesh(new THREE.ConeGeometry((45-k*10)*s, 50*s, 10), k === 2 ? '#e8f3fb' : '#2f6b55', x, (50+k*28)*s, z);
+}
+for (let x = 0; x <= 1200; x += 40) for (const z of [-8, 808]) mesh(ball(14), '#fff', x, 3, z);
+for (let z = 0; z <= 800; z += 40) for (const x of [-8, 1208]) mesh(ball(14), '#fff', x, 3, z);
 
-function draw() {
-  requestAnimationFrame(draw);
-  c.width = innerWidth; c.height = innerHeight;
-  if (!state || !world) return;
-  scale = Math.min(c.width/world.W, c.height/world.H);
-  ox = (c.width - world.W*scale)/2; oy = (c.height - world.H*scale)/2;
-  g.setTransform(scale,0,0,scale,ox,oy);
-  g.fillStyle = '#eef6fd'; g.fillRect(0,0,world.W,world.H);
+const flakes = new THREE.BufferGeometry(), fp = [];
+for (let i = 0; i < 900; i++) fp.push(Math.random()*1400-100, Math.random()*400, Math.random()*1000-100);
+flakes.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+scene.add(new THREE.Points(flakes, new THREE.PointsMaterial({ color:'#fff', size:4 })));
+
+function kid(col) {
+  const k = new THREE.Group();
+  const legs = [-7, 7].map(x => mesh(cyl(5, 5, 16), '#23344f', x, 8, 0, k));
+  mesh(cyl(11, 16, 28), col, 0, 29, 0, k);
+  mesh(ball(12), '#ffd9b8', 0, 53, 0, k);
+  for (const x of [-4, 4]) mesh(ball(1.8), '#14284a', x, 55, 11, k);
+  mesh(cyl(9, 12.5, 9), col, 0, 63, 0, k);
+  mesh(ball(5), '#fff', 0, 70, 0, k);
+  mesh(cyl(11, 12, 5), '#ffd23f', 0, 43, 0, k);
+  for (const x of [-16, 16]) { mesh(cyl(4, 4, 20), col, x, 32, 0, k).rotation.z = x/45; mesh(ball(5), '#23344f', x*1.25, 22, 0, k); }
+  scene.add(k); return { k, legs };
+}
+const kids = new Map(), shots = [];
+let built = false;
+function buildWalls() {
+  built = true;
   for (const [x,y,w,h] of world.walls) {
-    g.fillStyle = '#9dbbd8'; g.beginPath(); g.roundRect(x,y+8,w,h,14); g.fill();
-    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x,y,w,h,14); g.fill();
+    mesh(new THREE.BoxGeometry(w, 34, h), '#dcebf8', x+w/2, 17, y+h/2);
+    const n = Math.round(Math.max(w,h)/20);
+    for (let i = 0; i < n; i++) mesh(ball(13), '#fff', w > h ? x+(i+.5)*w/n : x+w/2, 34, w > h ? y+h/2 : y+(i+.5)*h/n);
   }
+}
+const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0,1,0), -22);
+function aim(cx, cy) {
+  const hit = new THREE.Vector3();
+  ray.setFromCamera({ x: cx/innerWidth*2-1, y: 1-cy/innerHeight*2 }, cam);
+  return ray.ray.intersectPlane(ground, hit) && hit;
+}
+const text = (s,x,y,size,f='#14284a') => { g.font = size+'px "Lilita One",system-ui'; g.lineWidth = 4; g.strokeStyle = '#fff'; g.strokeText(s,x,y); g.fillStyle = f; g.fillText(s,x,y); };
+
+let W0 = 0, H0 = 0;
+function draw(now) {
+  requestAnimationFrame(draw);
+  if (W0 !== innerWidth || H0 !== innerHeight) {
+    W0 = hud.width = innerWidth; H0 = hud.height = innerHeight;
+    renderer.setSize(W0, H0, false); cam.aspect = W0/H0; cam.updateProjectionMatrix();
+  }
+  g.clearRect(0, 0, W0, H0);
+  if (!state || !world) return;
+  if (!built) buildWalls();
+  const mine = state.p.find(p => p[0] === me), back = cam.aspect < 1 ? 1.5 : 1;
+  if (mine) { cam.position.set(mine[2], 370*back, mine[3]+360*back); cam.lookAt(mine[2], 0, mine[3]-40); }
+  const a = flakes.attributes.position;
+  for (let i = 0; i < a.count; i++) a.setY(i, (a.getY(i) - .8 + 400) % 400);
+  a.needsUpdate = true;
+  for (const [id, o] of kids) if (!state.p.some(p => p[0] === id)) { scene.remove(o.k); kids.delete(id); }
   g.textAlign = 'center';
   for (const [id,name,x,y,hp,,safe] of state.p) {
-    g.globalAlpha = safe ? .5 : 1;
-    dot(x,y+7,18,'#b9d0e6');
-    dot(x,y,18,colors[id % colors.length]);
-    dot(x,y-9,11,'#ffd9b8'); dot(x-4,y-10,2,'#14284a'); dot(x+4,y-10,2,'#14284a');
-    dot(x,y-22,6,'#fff');
-    text(id === me ? name + ' (you)' : name, x, y-36, 18);
-    for (let i=0;i<3;i++) dot(x-12+i*12, y+29, 4, i<hp ? '#e63950' : '#b9d0e6');
-    g.globalAlpha = 1;
+    let o = kids.get(id);
+    if (!o) { o = kid(colors[id % colors.length]); o.k.position.set(x, 0, y); kids.set(id, o); }
+    const dx = x - o.k.position.x, dz = y - o.k.position.z, moving = Math.hypot(dx, dz) > .5;
+    if (moving) o.k.rotation.y = Math.atan2(dx, dz);
+    o.legs.forEach((l,i) => l.rotation.x = moving ? Math.sin(now/70 + i*Math.PI)*.7 : 0);
+    o.k.position.x += dx*.4; o.k.position.z += dz*.4;
+    o.k.visible = !safe || Math.floor(now/120) % 2 === 0;
+    const v = new THREE.Vector3(o.k.position.x, 88, o.k.position.z).project(cam);
+    const sx = (v.x+1)*W0/2, sy = (1-v.y)*H0/2;
+    text(name, sx, sy, 18);
+    text('●'.repeat(Math.max(0,hp)), sx, sy+16, 14, '#e63950');
   }
-  for (const [x,y] of state.b) { dot(x,y+5,7,'#9dbbd8'); dot(x,y,8,'#fff'); g.strokeStyle='#5d84ad'; g.lineWidth=2; g.stroke(); }
+  state.b.forEach(([x,y], i) => { (shots[i] ||= mesh(ball(8), '#fff', 0, 0, 0)).position.set(x, 30, y); shots[i].visible = true; });
+  shots.slice(state.b.length).forEach(s => s.visible = false);
+  renderer.render(scene, cam);
   g.textAlign = 'left';
   text('First to 10', 16, 32, 22);
   [...state.p].sort((a,b) => b[5]-a[5]).forEach((p,i) => text(p[1] + '  ' + p[5], 16, 60+i*24, 20, colors[p[0] % colors.length]));
-  if (state.msg) { g.textAlign = 'center'; text(state.msg, world.W/2, 110, 52, '#e63950'); }
+  if (state.msg) { g.textAlign = 'center'; text(state.msg, W0/2, 110, Math.min(48, W0/14), '#e63950'); }
 }
-draw();
+requestAnimationFrame(draw);
 </script></body></html>
